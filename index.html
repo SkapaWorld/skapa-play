@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>SKAPA</title>
+    <style>
+      /* SKAPA web page for the game (Dec 16 2026). Black page, the game centred and as big as fits,
+         never wider than a phone screen (19.5:9) and never squarer than 16:9. No Unity logo or footer. */
+      html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #000; overflow: hidden; }
+      #wrap { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+      #unity-canvas { background: #000; display: block; outline: none; }
+      /* the SKAPA intro (same video that opens skapa.world) plays over the page while the game loads */
+      #intro { position: fixed; inset: 0; background: #000; z-index: 5; display: flex; align-items: center; justify-content: center; }
+      #intro video { width: 100%; height: 100%; object-fit: contain; }
+      #intro.done { display: none; }
+      #soundhint { position: fixed; z-index: 6; left: 50%; top: 4vh; transform: translateX(-50%); display: none;
+                   font: 700 12px/1 "Courier New", monospace; letter-spacing: 4px; color: #19c33a; }
+      #loading { position: fixed; z-index: 6; left: 50%; bottom: 5vh; transform: translateX(-50%); width: min(60vw, 420px); text-align: center;
+                 font: 700 12px/1 "Courier New", monospace; letter-spacing: 4px; color: #19c33a; }
+      #bar { margin-top: 8px; height: 6px; border: 2px solid #fff; border-radius: 8px; overflow: hidden; }
+      #fill { height: 100%; width: 0%; background: #19c33a; }
+    </style>
+  </head>
+  <body>
+    <div id="wrap"><canvas id="unity-canvas" tabindex="-1"></canvas></div>
+    <div id="intro"><video id="iv" playsinline preload="auto"></video><div id="soundhint">TAP FOR SOUND</div></div>
+    <div id="loading">LOADING<div id="bar"><div id="fill"></div></div></div>
+    <script src="Build/game-build-mvp.loader.js"></script>
+    <script>
+      var canvas = document.querySelector("#unity-canvas");
+      // ---- intro video: plays once while the game loads. The game shows when it is loaded AND the video is over.
+      // A tap, click or key skips the video once the game is ready.
+      var intro = document.querySelector("#intro"), iv = document.querySelector("#iv"), loadingBox = document.querySelector("#loading");
+      var gameReady = false, videoOver = false;
+      function showGame() {
+        if (!gameReady || !videoOver) return;
+        intro.classList.add("done"); iv.pause(); loadingBox.style.display = "none"; canvas.focus();
+        // tell the game the menu is on screen (the START button glitch waits for this); said a few times in case the game is still waking up
+        [0, 600, 1800, 4000].forEach(function (ms) { setTimeout(function () { if (window.skapaUnity) window.skapaUnity.SendMessage("SkapaStartGlitch", "Go"); }, ms); });
+      }
+      function endVideo() { videoOver = true; showGame(); }
+      iv.src = window.innerWidth <= 900 ? "intro-720.mp4" : "intro-1080.mp4";
+      iv.addEventListener("ended", endVideo); iv.addEventListener("error", endVideo);
+      // The intro has sound. Browsers only allow sound after a tap, so: try with sound first; if the browser says no,
+      // play it silent and show TAP FOR SOUND. The first tap then turns the sound on; a tap after that skips (once the game is ready).
+      var hint = document.querySelector("#soundhint");
+      function playSilent() { iv.muted = true; hint.style.display = "block"; var p = iv.play(); if (p && p.catch) p.catch(endVideo); }
+      iv.muted = false; var started = iv.play(); if (started && started.catch) started.catch(playSilent);
+      function tap() {
+        if (iv.muted && !videoOver) { iv.muted = false; hint.style.display = "none"; return; }
+        if (gameReady) endVideo();
+      }
+      intro.addEventListener("pointerdown", tap); window.addEventListener("keydown", function () { if (!intro.classList.contains("done")) tap(); });
+      // ---- keyboard: the game only hears keys while its canvas has focus, so keep giving it focus
+      canvas.addEventListener("pointerdown", function () { canvas.focus(); });
+      canvas.addEventListener("blur", function () { setTimeout(function () { if (intro.classList.contains("done")) canvas.focus(); }, 0); });
+      window.addEventListener("keydown", function () { if (intro.classList.contains("done") && document.activeElement !== canvas) canvas.focus(); });
+      function fit() {
+        var w = window.innerWidth, h = window.innerHeight, a = w / h;
+        var widest = 19.5 / 9, squarest = 16 / 9;
+        if (a > widest) w = Math.round(h * widest);          // very wide window: bars left and right
+        else if (a < squarest) h = Math.round(w / squarest); // tall window: bars top and bottom
+        canvas.style.width = w + "px"; canvas.style.height = h + "px";
+      }
+      window.addEventListener("resize", fit); fit();
+      // ---- phone speed: a phone screen has 3 device pixels per point, which is 9x the drawing work.
+      // Cap it (1.5 on touch devices, 2 on computers). Try other values with ?dpr=1 or ?dpr=2 in the address.
+      var touch = (navigator.maxTouchPoints || 0) > 0 && /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent + " " + (navigator.platform || ""));
+      var asked = parseFloat((location.search.match(/[?&]dpr=([0-9.]+)/) || [])[1]);
+      var skapaDpr = asked > 0 ? asked : Math.min(window.devicePixelRatio || 1, touch ? 1.5 : 2);
+      // ---- ?fps=1 in the address shows frames per second in the corner (for testing)
+      if (/[?&]fps=1/.test(location.search)) {
+        var fpsBox = document.createElement("div");
+        fpsBox.style.cssText = "position:fixed;left:6px;top:6px;z-index:99;font:12px monospace;color:#39ff14;background:rgba(0,0,0,.6);padding:2px 6px;pointer-events:none";
+        document.body.appendChild(fpsBox);
+        var frames = 0, last = performance.now();
+        (function tick(now) { frames++; if (now - last >= 1000) { fpsBox.textContent = frames + " fps  dpr " + skapaDpr + "  " + canvas.width + "x" + canvas.height; frames = 0; last = now; } requestAnimationFrame(tick); })(last);
+      }
+      createUnityInstance(canvas, {
+        devicePixelRatio: skapaDpr,
+        arguments: [],
+        dataUrl: "Build/game-build-mvp.data.unityweb",
+        frameworkUrl: "Build/game-build-mvp.framework.js.unityweb",
+        codeUrl: "Build/game-build-mvp.wasm.unityweb",
+        streamingAssetsUrl: "StreamingAssets",
+        companyName: "Paul Fet",
+        productName: "SkapaGame",
+        productVersion: "1.0",
+      }, function (progress) {
+        document.querySelector("#fill").style.width = Math.round(progress * 100) + "%";
+      }).then(function (unity) {
+        window.skapaUnity = unity;
+        gameReady = true; loadingBox.firstChild.nodeValue = videoOver ? "" : "TAP TO SKIP"; document.querySelector("#bar").style.display = "none"; showGame();
+      }).catch(function (message) { alert(message); });
+    </script>
+  </body>
+</html>
