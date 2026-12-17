@@ -40,12 +40,27 @@
     <div id="intro"><video id="iv" playsinline preload="auto"></video><div id="soundhint">TAP FOR SOUND</div></div>
     <div id="turn">TURN YOUR PHONE SIDEWAYS<br>ПОВЕРНИ ТЕЛЕФОН</div>
     <div id="loading">LOADING<div id="bar"><div id="fill"></div></div></div>
-    <script src="Build/game-build-mvp.loader.js?v=20261216-2114"></script>
+    <script src="Build/game-build-mvp.loader.js?v=20261216-215107"></script>
     <script>
       var canvas = document.querySelector("#unity-canvas");
       // ---- Telegram: when this page is opened inside a Telegram bot, use the whole screen and switch off
       // Telegram's swipe-down-to-close (the game uses swipes). Outside Telegram none of this runs or loads.
       var skapaTg = null;
+      // Telegram full screen puts its own buttons over the top strip. Work out what share of the game's height
+      // that strip covers and tell the game, which slides its small buttons and counters down below it.
+      // For testing outside Telegram: ?safetop=0.1 in the address pretends a tenth of the height is covered.
+      var skapaSafeAsked = parseFloat((location.search.match(/[?&]safetop=([0-9.]+)/) || [])[1]);
+      function skapaSafeTop() {
+        var share = 0;
+        if (skapaSafeAsked > 0) share = skapaSafeAsked;
+        else if (skapaTg && skapaTg.isFullscreen) {
+          var inset = ((skapaTg.safeAreaInset || {}).top || 0) + ((skapaTg.contentSafeAreaInset || {}).top || 0);
+          var box = canvas.getBoundingClientRect();
+          if (box.height > 0) share = Math.max(0, inset - box.top) / box.height;
+        }
+        window.skapaSafeShare = share;
+        if (window.skapaUnity) window.skapaUnity.SendMessage("SkapaSafeArea", "SetTop", share);
+      }
       if (/tgWebApp/.test(location.hash) || window.TelegramWebviewProxy) {
         var tgScript = document.createElement("script");
         tgScript.src = "https://telegram.org/js/telegram-web-app.js";
@@ -59,6 +74,8 @@
             if (tg.isVersionAtLeast("8.0")) tg.requestFullscreen();
             tg.onEvent("viewportChanged", function () { fit(); });
             tg.onEvent("fullscreenChanged", function () { fit(); });
+            ["safeAreaChanged", "contentSafeAreaChanged", "fullscreenChanged", "viewportChanged"].forEach(function (ev) { tg.onEvent(ev, skapaSafeTop); });
+            [0, 500, 1500, 4000].forEach(function (ms) { setTimeout(skapaSafeTop, ms); });
           } catch (e) { console.log("[SKAPA] telegram setup: " + e); }
         };
         document.head.appendChild(tgScript);
@@ -119,9 +136,9 @@
       createUnityInstance(canvas, {
         devicePixelRatio: skapaDpr,
         arguments: [],
-        dataUrl: "Build/game-build-mvp.data.unityweb?v=20261216-2114",
-        frameworkUrl: "Build/game-build-mvp.framework.js.unityweb?v=20261216-2114",
-        codeUrl: "Build/game-build-mvp.wasm.unityweb?v=20261216-2114",
+        dataUrl: "Build/game-build-mvp.data.unityweb?v=20261216-215107",
+        frameworkUrl: "Build/game-build-mvp.framework.js.unityweb?v=20261216-215107",
+        codeUrl: "Build/game-build-mvp.wasm.unityweb?v=20261216-215107",
         streamingAssetsUrl: "StreamingAssets",
         companyName: "Paul Fet",
         productName: "SkapaGame",
@@ -130,6 +147,7 @@
         document.querySelector("#fill").style.width = Math.round(progress * 100) + "%";
       }).then(function (unity) {
         window.skapaUnity = unity;
+        [0, 600, 1800, 4000, 8000].forEach(function (ms) { setTimeout(skapaSafeTop, ms); });
         gameReady = true; loadingBox.firstChild.nodeValue = videoOver ? "" : "TAP TO SKIP"; document.querySelector("#bar").style.display = "none"; showGame();
       }).catch(function (message) { alert(message); });
     </script>
