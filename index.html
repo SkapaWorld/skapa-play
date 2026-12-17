@@ -16,7 +16,10 @@
          never wider than a phone screen (19.5:9) and never squarer than 16:9. No Unity logo or footer. */
       html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #000; overflow: hidden; }
       #wrap { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
-      #unity-canvas { background: #000; display: block; outline: none; }
+      /* size: as big as fits, never wider than 19.5:9, never squarer than 16:9 (second pair = phones' real visible height) */
+      #unity-canvas { background: #000; display: block; outline: none;
+                      width: min(100vw, calc(100vh * 19.5 / 9)); height: min(100vh, calc(100vw * 9 / 16));
+                      width: min(100vw, calc(100dvh * 19.5 / 9)); height: min(100dvh, calc(100vw * 9 / 16)); }
       /* the SKAPA intro (same video that opens skapa.world) plays over the page while the game loads */
       #intro { position: fixed; inset: 0; background: #000; z-index: 5; display: flex; align-items: center; justify-content: center; }
       #intro video { width: 100%; height: 100%; object-fit: contain; }
@@ -92,12 +95,14 @@
         var widest = 19.5 / 9, squarest = 16 / 9;
         if (a > widest) w = Math.round(h * widest);          // very wide window: bars left and right
         else if (a < squarest) h = Math.round(w / squarest); // tall window: bars top and bottom
-        canvas.style.width = w + "px"; canvas.style.height = h + "px";
+        // (the size itself is set in the style block at the top)
         var upright = window.innerHeight > window.innerWidth, phone = (navigator.maxTouchPoints || 0) > 0;
         document.querySelector("#turn").style.display = (upright && phone) ? "block" : "none";
         try { if (skapaTg && skapaTg.isVersionAtLeast("8.0") && !upright) skapaTg.lockOrientation(); } catch (e) {}
       }
       window.addEventListener("resize", fit); fit();
+      window.addEventListener("orientationchange", function () { [0, 300, 800].forEach(function (ms) { setTimeout(fit, ms); }); });
+      if (window.visualViewport) window.visualViewport.addEventListener("resize", fit);
       // ---- phone speed: a phone screen has 3 device pixels per point, which is 9x the drawing work.
       // Cap it (1.5 on touch devices, 2 on computers). Try other values with ?dpr=1 or ?dpr=2 in the address.
       var touch = (navigator.maxTouchPoints || 0) > 0 && /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent + " " + (navigator.platform || ""));
