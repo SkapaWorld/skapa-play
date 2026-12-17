@@ -20,15 +20,39 @@
                  font: 700 12px/1 "Courier New", monospace; letter-spacing: 4px; color: #19c33a; }
       #bar { margin-top: 8px; height: 6px; border: 2px solid #fff; border-radius: 8px; overflow: hidden; }
       #fill { height: 100%; width: 0%; background: #19c33a; }
+      /* shown on a phone held upright: the game is a sideways game */
+      #turn { position: fixed; z-index: 4; left: 0; right: 0; bottom: 9vh; text-align: center; display: none; pointer-events: none;
+              font: 700 12px/1.8 "Courier New", monospace; letter-spacing: 3px; color: #19c33a; }
     </style>
   </head>
   <body>
     <div id="wrap"><canvas id="unity-canvas" tabindex="-1"></canvas></div>
     <div id="intro"><video id="iv" playsinline preload="auto"></video><div id="soundhint">TAP FOR SOUND</div></div>
+    <div id="turn">TURN YOUR PHONE SIDEWAYS<br>ПОВЕРНИ ТЕЛЕФОН</div>
     <div id="loading">LOADING<div id="bar"><div id="fill"></div></div></div>
     <script src="Build/game-build-mvp.loader.js"></script>
     <script>
       var canvas = document.querySelector("#unity-canvas");
+      // ---- Telegram: when this page is opened inside a Telegram bot, use the whole screen and switch off
+      // Telegram's swipe-down-to-close (the game uses swipes). Outside Telegram none of this runs or loads.
+      var skapaTg = null;
+      if (/tgWebApp/.test(location.hash) || window.TelegramWebviewProxy) {
+        var tgScript = document.createElement("script");
+        tgScript.src = "https://telegram.org/js/telegram-web-app.js";
+        tgScript.onload = function () {
+          try {
+            var tg = window.Telegram.WebApp; skapaTg = tg;
+            tg.ready(); tg.expand();
+            if (tg.setHeaderColor) tg.setHeaderColor("#000000");
+            if (tg.setBackgroundColor) tg.setBackgroundColor("#000000");
+            if (tg.isVersionAtLeast("7.7")) tg.disableVerticalSwipes();
+            if (tg.isVersionAtLeast("8.0")) tg.requestFullscreen();
+            tg.onEvent("viewportChanged", function () { fit(); });
+            tg.onEvent("fullscreenChanged", function () { fit(); });
+          } catch (e) { console.log("[SKAPA] telegram setup: " + e); }
+        };
+        document.head.appendChild(tgScript);
+      }
       // ---- intro video: plays once while the game loads. The game shows when it is loaded AND the video is over.
       // A tap, click or key skips the video once the game is ready.
       var intro = document.querySelector("#intro"), iv = document.querySelector("#iv"), loadingBox = document.querySelector("#loading");
@@ -62,6 +86,9 @@
         if (a > widest) w = Math.round(h * widest);          // very wide window: bars left and right
         else if (a < squarest) h = Math.round(w / squarest); // tall window: bars top and bottom
         canvas.style.width = w + "px"; canvas.style.height = h + "px";
+        var upright = window.innerHeight > window.innerWidth, phone = (navigator.maxTouchPoints || 0) > 0;
+        document.querySelector("#turn").style.display = (upright && phone) ? "block" : "none";
+        try { if (skapaTg && skapaTg.isVersionAtLeast("8.0") && !upright) skapaTg.lockOrientation(); } catch (e) {}
       }
       window.addEventListener("resize", fit); fit();
       // ---- phone speed: a phone screen has 3 device pixels per point, which is 9x the drawing work.
