@@ -40,7 +40,7 @@
     <div id="intro"><video id="iv" playsinline preload="auto"></video><div id="soundhint">TAP FOR SOUND</div></div>
     <div id="turn">TURN YOUR PHONE SIDEWAYS<br>ПОВЕРНИ ТЕЛЕФОН</div>
     <div id="loading">LOADING<div id="bar"><div id="fill"></div></div></div>
-    <script src="Build/game-build-mvp.loader.js?v=20261228-152231"></script>
+    <script src="Build/game-build-mvp.loader.js?v=20261228-163739"></script>
     <script>
       var canvas = document.querySelector("#unity-canvas");
       // ---- Telegram: when this page is opened inside a Telegram bot, use the whole screen and switch off
@@ -62,17 +62,42 @@
       // that strip covers and tell the game, which slides its small buttons and counters down below it.
       // For testing outside Telegram: ?safetop=0.1 in the address pretends a tenth of the height is covered.
       var skapaSafeAsked = parseFloat((location.search.match(/[?&]safetop=([0-9.]+)/) || [])[1]);
+      // Dec 28 2026 (Michael's iPhone: Telegram's Close and menu buttons sat on the game's back and SKINS buttons).
+      // The strip used to be counted only while Telegram said "full screen", and only at the moments Telegram sent
+      // news. Now: whatever strip Telegram reports is used in any mode; on an iPhone held sideways, where Telegram
+      // draws its two buttons over the game but may report nothing, 46 points are assumed (what it reports in full
+      // screen); and the sum is done again once a second and on every turn of the phone, so a late answer still lands.
+      var skapaSafeSent = -1, skapaFsTries = 0;
+      // The shop's grey cards under the top row, when that row has been moved down (shares of the screen height):
+      // the space between the row and the cards, and how close to the bottom edge the cards may come. Both are
+      // measured on the card pictures, which carry a soft edge of about 1.3 % above and 7.5 % below the grey you see.
+      // With these values an iPhone held sideways shows a gap of about 3 % under the row and 9 % under the cards.
+      var skapaCardGap = 0.014, skapaCardFloor = 0.015, skapaCardsSent = false;
       function skapaSafeTop() {
         var share = 0;
         if (skapaSafeAsked > 0) share = skapaSafeAsked;
-        else if (skapaTg && skapaTg.isFullscreen) {
+        else if (skapaTg) {
           var inset = ((skapaTg.safeAreaInset || {}).top || 0) + ((skapaTg.contentSafeAreaInset || {}).top || 0);
+          var sideways = window.innerWidth > window.innerHeight;
+          if (inset < 1 && sideways && (skapaTg.isFullscreen || skapaTg.platform === "ios")) inset = 46;
           var box = canvas.getBoundingClientRect();
           if (box.height > 0) share = Math.max(0, inset - box.top) / box.height;
         }
         window.skapaSafeShare = share;
-        if (window.skapaUnity) window.skapaUnity.SendMessage("SkapaSafeArea", "SetTop", share);
+        if (window.skapaUnity) {
+          if (!skapaCardsSent) { skapaCardsSent = true; window.skapaUnity.SendMessage("SkapaSafeArea", "SetCardGap", skapaCardGap); window.skapaUnity.SendMessage("SkapaSafeArea", "SetCardFloor", skapaCardFloor); }
+          window.skapaUnity.SendMessage("SkapaSafeArea", "SetTop", share); skapaSafeSent = share;
+        }
       }
+      setInterval(function () { skapaSafeTop(); }, 1000);
+      // Full screen is asked for when the page opens. If Telegram did not grant it then (the chat shows at the edges),
+      // ask again when the phone is turned sideways and on the first touches. A few tries only.
+      function skapaWantFullscreen() {
+        try {
+          if (skapaTg && skapaTg.isVersionAtLeast("8.0") && !skapaTg.isFullscreen && skapaFsTries < 4) { skapaFsTries++; skapaTg.requestFullscreen(); }
+        } catch (e) { console.log("[SKAPA] full screen: " + e); }
+      }
+      window.addEventListener("pointerup", skapaWantFullscreen, true);
       if (/tgWebApp/.test(location.hash) || window.TelegramWebviewProxy) {
         var tgScript = document.createElement("script");
         tgScript.src = "https://telegram.org/js/telegram-web-app.js";
@@ -131,7 +156,8 @@
         try { if (skapaTg && skapaTg.isVersionAtLeast("8.0") && !upright) skapaTg.lockOrientation(); } catch (e) {}
       }
       window.addEventListener("resize", fit); fit();
-      window.addEventListener("orientationchange", function () { [0, 300, 800].forEach(function (ms) { setTimeout(fit, ms); }); });
+      window.addEventListener("resize", function () { skapaSafeTop(); });
+      window.addEventListener("orientationchange", function () { [0, 300, 800].forEach(function (ms) { setTimeout(function () { fit(); skapaSafeTop(); if (window.innerWidth > window.innerHeight) skapaWantFullscreen(); }, ms); }); });
       if (window.visualViewport) window.visualViewport.addEventListener("resize", fit);
       // ---- phone speed: a phone screen has 3 device pixels per point, which is 9x the drawing work.
       // Cap it (1.5 on touch devices, 2 on computers). Try other values with ?dpr=1 or ?dpr=2 in the address.
@@ -149,9 +175,9 @@
       createUnityInstance(canvas, {
         devicePixelRatio: skapaDpr,
         arguments: [],
-        dataUrl: "Build/game-build-mvp.data.unityweb?v=20261228-152231",
-        frameworkUrl: "Build/game-build-mvp.framework.js.unityweb?v=20261228-152231",
-        codeUrl: "Build/game-build-mvp.wasm.unityweb?v=20261228-152231",
+        dataUrl: "Build/game-build-mvp.data.unityweb?v=20261228-163739",
+        frameworkUrl: "Build/game-build-mvp.framework.js.unityweb?v=20261228-163739",
+        codeUrl: "Build/game-build-mvp.wasm.unityweb?v=20261228-163739",
         streamingAssetsUrl: "StreamingAssets",
         companyName: "Paul Fet",
         productName: "SkapaGame",
