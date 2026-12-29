@@ -40,7 +40,7 @@
     <div id="intro"><video id="iv" playsinline preload="auto"></video><div id="soundhint">TAP FOR SOUND</div></div>
     <div id="turn">TURN YOUR PHONE SIDEWAYS<br>ПОВЕРНИ ТЕЛЕФОН</div>
     <div id="loading">LOADING<div id="bar"><div id="fill"></div></div></div>
-    <script src="Build/game-build-mvp.loader.js?v=20261229-015840"></script>
+    <script src="Build/game-build-mvp.loader.js?v=20261229-123343"></script>
     <script>
       var canvas = document.querySelector("#unity-canvas");
       // ---- Telegram: when this page is opened inside a Telegram bot, use the whole screen and switch off
@@ -124,6 +124,8 @@
       var gameReady = false, videoOver = false;
       function showGame() {
         if (!gameReady || !videoOver) return;
+        // Dec 29 2026: one line for the sound check (two songs at the menu's opening): what the logo video was doing when it left
+        console.log("[SKAPA] page: logo video gone (" + (iv.ended ? "played to the end" : "stopped at " + (iv.currentTime || 0).toFixed(1) + " s") + ", it was " + (iv.muted ? "silent" : "playing with sound") + "). Now the game is told Go and its menu music may start.");
         intro.classList.add("done"); iv.pause(); loadingBox.style.display = "none"; canvas.focus();
         // tell the game the menu is on screen (the START button glitch waits for this); said a few times in case the game is still waking up
         [0, 600, 1800, 4000].forEach(function (ms) { setTimeout(function () { if (window.skapaUnity) window.skapaUnity.SendMessage("SkapaStartGlitch", "Go"); }, ms); });
@@ -175,9 +177,9 @@
       createUnityInstance(canvas, {
         devicePixelRatio: skapaDpr,
         arguments: [],
-        dataUrl: "Build/game-build-mvp.data.unityweb?v=20261229-015840",
-        frameworkUrl: "Build/game-build-mvp.framework.js.unityweb?v=20261229-015840",
-        codeUrl: "Build/game-build-mvp.wasm.unityweb?v=20261229-015840",
+        dataUrl: "Build/game-build-mvp.data.unityweb?v=20261229-123343",
+        frameworkUrl: "Build/game-build-mvp.framework.js.unityweb?v=20261229-123343",
+        codeUrl: "Build/game-build-mvp.wasm.unityweb?v=20261229-123343",
         streamingAssetsUrl: "StreamingAssets",
         companyName: "Paul Fet",
         productName: "SkapaGame",
@@ -188,6 +190,7 @@
         window.skapaUnity = unity;
         [0, 600, 1800, 4000].forEach(function (ms) { setTimeout(skapaTellTelegram, ms); });
         [0, 600, 1800, 4000, 8000].forEach(function (ms) { setTimeout(skapaSafeTop, ms); });
+        console.log("[SKAPA] page: game loaded; logo video " + (videoOver ? "already over" : "still up, " + (iv.paused ? "paused" : iv.muted ? "playing silent" : "playing with sound") + ", at " + (iv.currentTime || 0).toFixed(1) + " s"));
         gameReady = true; loadingBox.firstChild.nodeValue = videoOver ? "" : "TAP TO SKIP"; document.querySelector("#bar").style.display = "none"; showGame();
       }).catch(function (message) { alert(message); });
     </script>
