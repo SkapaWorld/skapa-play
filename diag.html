@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>SKAPA diag</title>
+    <!-- phone: "Add to Home Screen" opens the game full screen, with no browser bars -->
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="SKAPA">
+    <meta name="theme-color" content="#000000">
+    <link rel="manifest" href="manifest.webmanifest">
+    <style>
+      /* SKAPA web page for the game (Dec 16 2026). Black page, the game centred and as big as fits:
+         the whole width of the window up to 24:9 (Dec 29: no more bars left and right on a window wider than 19.5:9;
+         the game keeps its pictures in shape itself, SkapaWideScreen.cs), never squarer than 16:9. No Unity logo or footer. */
+      html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #000; overflow: hidden; }
+      #wrap { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+      /* size: the whole width up to 24:9 (wider than any phone; past that the menu art would lose too much at
+         top and bottom), never squarer than 16:9 (second pair = phones' real visible height) */
+      #unity-canvas { background: #000; display: block; outline: none;
+                      width: min(100vw, calc(100vh * 24 / 9)); height: min(100vh, calc(100vw * 9 / 16));
+                      width: min(100vw, calc(100dvh * 24 / 9)); height: min(100dvh, calc(100vw * 9 / 16)); }
+      /* the SKAPA intro (same video that opens skapa.world) plays over the page while the game loads */
+      #intro { position: fixed; inset: 0; background: #000; z-index: 5; display: flex; align-items: center; justify-content: center; }
+      #intro video { width: 100%; height: 100%; object-fit: contain; }
+      #intro.done { display: none; }
+      #soundhint { position: fixed; z-index: 6; left: 50%; top: 4vh; transform: translateX(-50%); display: none;
+                   font: 700 12px/1 "Courier New", monospace; letter-spacing: 4px; color: #19c33a; }
+      #loading { position: fixed; z-index: 6; left: 50%; bottom: 5vh; transform: translateX(-50%); width: min(60vw, 420px); text-align: center;
+                 font: 700 12px/1 "Courier New", monospace; letter-spacing: 4px; color: #19c33a; }
+      #bar { margin-top: 8px; height: 6px; border: 2px solid #fff; border-radius: 8px; overflow: hidden; }
+      #fill { height: 100%; width: 0%; background: #19c33a; }
+      /* shown on a phone held upright: the game is a sideways game */
+      #turn { position: fixed; z-index: 4; left: 0; right: 0; bottom: 9vh; text-align: center; display: none; pointer-events: none;
+              font: 700 12px/1.8 "Courier New", monospace; letter-spacing: 3px; color: #19c33a; }
+    </style>
+    <script>
+// SKAPA phone test page (Dec 30 2026, Claude Chat). Only on diag.html; the game's own page is untouched.
+// It watches for frozen frames and notes what was going on around each one. Nothing is sent anywhere:
+// the DIAG button shows the notes on screen and COPY puts them on the clipboard.
+(function () {
+  if (window.__skapaDiag) return;
+  var P = window.__skapaDiag = { stalls: [], ev: [], touches: 0, swipes: 0 };
+  function now() { return performance.now(); }
+  function ev(kind, text) { if (P.ev.length < 6000) P.ev.push([Math.round(now()), kind, String(text).slice(0, 150)]); }
+
+  // 1. the game's own frames: how long each one takes to run
+  var raf = window.requestAnimationFrame;
+  window.requestAnimationFrame = function (cb) {
+    return raf.call(window, function (t) { var s = now(); try { return cb(t); } finally { var d = now() - s; if (d > 100) ev("frame", "the game's own frame took " + Math.round(d) + " ms"); } });
+  };
+  // 2. frozen picture: time between two frames
+  var last = now();
+  function tick() { var n = now(), d = n - last; if (d > 150 && !document.hidden) P.stalls.push([Math.round(last), Math.round(d)]); last = n; raf.call(window, tick); }
+  raf.call(window, tick);
+  document.addEventListener("visibilitychange", function () { last = now(); });
+
+  // 3. the game's log lines
+  ["log", "warn", "error"].forEach(function (k) {
+    var o = console[k];
+    console[k] = function () {
+      try { var s = String(arguments[0]); if (/SKAPA|Zeke Wardrobe/.test(s)) ev("log", s.split("\n")[0].replace(/^\[SKAPA\] ?/, "").replace(/^\[Zeke Wardrobe[^\]]*\] ?/, "zeke: ")); } catch (e) {}
+      return o.apply(console, arguments);
+    };
+  });
+
+  // 4. video clips
+  function nm(m) { return (m.currentSrc || m.src || "").split("/").pop().split("?")[0].replace(/\.mp4$/, "").slice(-36); }
+  var play = HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play = function () {
+    var m = this;
+    if (!m.__d) { m.__d = 1; ["seeking", "seeked", "waiting", "stalled", "playing", "ended"].forEach(function (e) { m.addEventListener(e, function () { ev("clip", e + " " + nm(m) + " @" + (m.currentTime || 0).toFixed(2)); }); }); }
+    ev("clip", "play() " + nm(m));
+    return play.apply(m, arguments);
+  };
+
+  // 5. late downloads
+  function late(u) { return /StreamingAssets|\.mp3|\.png/.test(u); }
+  function tail(u) { return u.split("/").pop().split("?")[0].slice(-36); }
+  var f = window.fetch;
+  if (f) window.fetch = function (u) {
+    var url = String((u && u.url) || u), s = now(), p = f.apply(this, arguments);
+    if (late(url)) p.then(function () { ev("net", "arrived " + tail(url) + " after " + Math.round(now() - s) + " ms"); }, function () { ev("net", "FAILED " + tail(url)); });
+    return p;
+  };
+  var xo = XMLHttpRequest.prototype.open, xs = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.open = function (m, u) { this.__u = String(u); return xo.apply(this, arguments); };
+  XMLHttpRequest.prototype.send = function () {
+    var x = this, s = now();
+    if (x.__u && late(x.__u)) x.addEventListener("loadend", function () { ev("net", "arrived " + tail(x.__u) + " after " + Math.round(now() - s) + " ms"); });
+    return xs.apply(this, arguments);
+  };
+
+  // 6. sound being unpacked
+  var AC = window.AudioContext || window.webkitAudioContext;
+  if (AC && AC.prototype.decodeAudioData) {
+    var da = AC.prototype.decodeAudioData;
+    AC.prototype.decodeAudioData = function (buf) {
+      var s = now(), kb = Math.round(((buf && buf.byteLength) || 0) / 1024);
+      ev("sound", "unpacking " + kb + " KB starts");
+      function done() { ev("sound", "unpacked " + kb + " KB after " + Math.round(now() - s) + " ms"); }
+      var r = da.apply(this, arguments);
+      if (r && r.then) r.then(done, done);
+      return r;
+    };
+  }
+
+  // 7. pictures handed to the graphics chip
+  function wrapGL(proto) {
+    if (!proto) return;
+    ["texImage2D", "texSubImage2D", "compressedTexImage2D", "readPixels"].forEach(function (k) {
+      var o = proto[k]; if (!o) return;
+      proto[k] = function () {
+        var s = now(), r = o.apply(this, arguments), d = now() - s;
+        if (d > 25) {
+          var kind = "other";
+          for (var i = arguments.length - 1; i >= 0; i--) {
+            var a = arguments[i];
+            if (a && typeof a === "object") {
+              if (a.tagName) kind = a.tagName.toLowerCase() + " " + (a.videoWidth || a.width || "?") + "x" + (a.videoHeight || a.height || "?");
+              else if (a.byteLength) kind = "data " + Math.round(a.byteLength / 1024) + " KB";
+              else if (a.width) kind = "bitmap " + a.width + "x" + a.height;
+              break;
+            }
+          }
+          ev("gpu", k + " took " + Math.round(d) + " ms (" + kind + ")");
+        }
+        return r;
+      };
+    });
+  }
+  wrapGL(window.WebGL2RenderingContext && WebGL2RenderingContext.prototype);
+  wrapGL(window.WebGLRenderingContext && WebGLRenderingContext.prototype);
+
+  // 8. fingers: was a swipe made, and how far
+  var down = null;
+  window.addEventListener("pointerdown", function (e) { down = [e.clientX, e.clientY, now()]; P.touches++; }, true);
+  window.addEventListener("pointerup", function (e) {
+    if (!down) return;
+    var dx = e.clientX - down[0], dy = e.clientY - down[1], w = window.innerWidth || 1;
+    if (Math.abs(dx) > w * 0.02 && Math.abs(dx) > Math.abs(dy)) { P.swipes++; ev("touch", "swipe " + (dx < 0 ? "left" : "right") + " " + Math.round(Math.abs(dx) / w * 100) + " % of the width in " + Math.round(now() - down[2]) + " ms"); }
+    down = null;
+  }, true);
+
+  // ---- the report ----
+  function report() {
+    var stamp = ((document.documentElement.innerHTML.match(/v=(\d{8}-\d{6})/) || [])[1]) || "?";
+    var ua = navigator.userAgent, dev = (ua.match(/iPhone|iPad|Android[^;)]*|Macintosh/) || ["?"])[0], os = (ua.match(/OS (\d+[_\d]*)/) || ua.match(/Android (\d+)/) || ["", "?"])[1];
+    var total = 0, longest = 0, c = { clip: 0, net: 0, sound: 0, gpu: 0, frame: 0, none: 0 }, lines = [];
+    P.stalls.forEach(function (s) {
+      total += s[1]; if (s[1] > longest) longest = s[1];
+      var near = P.ev.filter(function (e) { return e[0] >= s[0] - 300 && e[0] <= s[0] + s[1] + 60 && e[1] !== "touch"; });
+      var seen = {};
+      near.forEach(function (e) { if (e[1] === "clip" && !/seeking|waiting|stalled|play\(\)/.test(e[2])) return; if (e[1] !== "log") seen[e[1]] = 1; });
+      var any = false; for (var k in seen) { c[k]++; any = true; } if (!any) c.none++;
+      lines.push((s[0] / 1000).toFixed(2) + " s  FROZEN " + s[1] + " ms");
+      near.slice(0, 14).forEach(function (e) { lines.push("     " + (e[0] / 1000).toFixed(2) + " " + e[1] + ": " + e[2]); });
+    });
+    var slides = P.ev.filter(function (e) { return e[1] === "log" && /menu sliding in/.test(e[2]); }).length;
+    var head = [
+      "SKAPA DIAG  build " + stamp + "  " + dev + " " + os + "  window " + window.innerWidth + "x" + window.innerHeight + " @" + (window.devicePixelRatio || 1),
+      "ran " + Math.round(now() / 1000) + " s | frozen " + P.stalls.length + " times, " + (total / 1000).toFixed(1) + " s in all, longest " + (longest / 1000).toFixed(2) + " s",
+      "at a freeze: clip seek/wait " + c.clip + " | late download " + c.net + " | sound unpack " + c.sound + " | slow picture upload " + c.gpu + " | game frame itself long " + c.frame + " | nothing seen " + c.none,
+      "touches " + P.touches + " | swipes made " + P.swipes + " | level changes the game started " + slides,
+      ""
+    ];
+    var fin = P.ev.filter(function (e) { return e[1] === "touch" || (e[1] === "log" && /menu sliding in|fetched|took over|entry started|first picture|tester/.test(e[2])); }).map(function (e) { return (e[0] / 1000).toFixed(2) + " " + e[1] + ": " + e[2]; });
+    return head.concat(lines, ["", "KEY MOMENTS"], fin).join("\n");
+  }
+  P.report = report;
+
+  function ui() {
+    var b = document.createElement("div");
+    b.textContent = "DIAG";
+    b.style.cssText = "position:fixed;left:50%;top:4px;transform:translateX(-50%);z-index:9999;font:bold 12px monospace;color:#39ff14;background:rgba(0,0,0,.75);border:1px solid #39ff14;border-radius:6px;padding:5px 12px;";
+    var box = document.createElement("div");
+    box.style.cssText = "position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.94);color:#e8ffe8;font:11px/1.35 monospace;display:none;flex-direction:column;";
+    var bar = document.createElement("div"); bar.style.cssText = "display:flex;gap:10px;padding:8px 12px;flex:none;";
+    var txt = document.createElement("textarea"); txt.readOnly = true; txt.style.cssText = "flex:1;margin:0 12px 10px;background:#000;color:#e8ffe8;border:1px solid #244;font:11px/1.35 monospace;white-space:pre;overflow:auto;";
+    function btn(label, fn) { var x = document.createElement("div"); x.textContent = label; x.style.cssText = "font:bold 13px monospace;color:#000;background:#39ff14;border-radius:6px;padding:7px 16px;"; x.addEventListener("pointerdown", function (e) { e.stopPropagation(); e.preventDefault(); fn(x); }, true); bar.appendChild(x); return x; }
+    btn("COPY", function (x) {
+      txt.focus(); txt.select(); try { txt.setSelectionRange(0, txt.value.length); } catch (e) {}
+      var ok = false; try { ok = document.execCommand("copy"); } catch (e) {}
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt.value).then(function () { x.textContent = "COPIED"; }, function () { x.textContent = ok ? "COPIED" : "SELECT + COPY BY HAND"; });
+      else x.textContent = ok ? "COPIED" : "SELECT + COPY BY HAND";
+    });
+    btn("CLOSE", function () { box.style.display = "none"; });
+    box.appendChild(bar); box.appendChild(txt);
+    ["pointerdown", "pointerup", "touchstart", "touchend", "click"].forEach(function (e) { box.addEventListener(e, function (v) { v.stopPropagation(); }); });
+    b.addEventListener("pointerdown", function (e) { e.stopPropagation(); e.preventDefault(); txt.value = report(); box.style.display = "flex"; }, true);
+    document.body.appendChild(b); document.body.appendChild(box);
+  }
+  if (document.body) ui(); else document.addEventListener("DOMContentLoaded", ui);
+})();
+    </script>
+  </head>
+  <body>
+    <div id="wrap"><canvas id="unity-canvas" tabindex="-1"></canvas></div>
+    <div id="intro"><video id="iv" playsinline preload="auto"></video><div id="soundhint">TAP FOR SOUND</div></div>
+    <div id="turn">TURN YOUR PHONE SIDEWAYS<br>ПОВЕРНИ ТЕЛЕФОН</div>
+    <div id="loading">LOADING<div id="bar"><div id="fill"></div></div></div>
+    <script src="Build/game-build-mvp.loader.js?v=20261229-132933"></script>
+    <script>
+      var canvas = document.querySelector("#unity-canvas");
+      // ---- Telegram: when this page is opened inside a Telegram bot, use the whole screen and switch off
+      // Telegram's swipe-down-to-close (the game uses swipes). Outside Telegram none of this runs or loads.
+      var skapaTg = null;
+      // the tasks screen opens its links through here when the game runs inside Telegram
+      function skapaOpenLink(address) {
+        try {
+          if (skapaTg) {
+            if (/^https:\/\/t\.me\//.test(address) && skapaTg.openTelegramLink) skapaTg.openTelegramLink(address);
+            else skapaTg.openLink(address);
+            return;
+          }
+        } catch (e) { console.log("[SKAPA] open link: " + e); }
+        window.open(address, "_blank");
+      }
+      function skapaTellTelegram() { if (window.skapaUnity && skapaTg) window.skapaUnity.SendMessage("SkapaTasks", "Telegram", 1); }
+      // Telegram full screen puts its own buttons over the top strip. Work out what share of the game's height
+      // that strip covers and tell the game, which slides its small buttons and counters down below it.
+      // For testing outside Telegram: ?safetop=0.1 in the address pretends a tenth of the height is covered.
+      var skapaSafeAsked = parseFloat((location.search.match(/[?&]safetop=([0-9.]+)/) || [])[1]);
+      // Dec 28 2026 (Michael's iPhone: Telegram's Close and menu buttons sat on the game's back and SKINS buttons).
+      // The strip used to be counted only while Telegram said "full screen", and only at the moments Telegram sent
+      // news. Now: whatever strip Telegram reports is used in any mode; on an iPhone held sideways, where Telegram
+      // draws its two buttons over the game but may report nothing, 46 points are assumed (what it reports in full
+      // screen); and the sum is done again once a second and on every turn of the phone, so a late answer still lands.
+      var skapaSafeSent = -1, skapaFsTries = 0;
+      // The shop's grey cards under the top row, when that row has been moved down (shares of the screen height):
+      // the space between the row and the cards, and how close to the bottom edge the cards may come. Both are
+      // measured on the card pictures, which carry a soft edge of about 1.3 % above and 7.5 % below the grey you see.
+      // With these values an iPhone held sideways shows a gap of about 3 % under the row and 9 % under the cards.
+      var skapaCardGap = 0.014, skapaCardFloor = 0.015, skapaCardsSent = false;
+      function skapaSafeTop() {
+        var share = 0;
+        if (skapaSafeAsked > 0) share = skapaSafeAsked;
+        else if (skapaTg) {
+          var inset = ((skapaTg.safeAreaInset || {}).top || 0) + ((skapaTg.contentSafeAreaInset || {}).top || 0);
+          var sideways = window.innerWidth > window.innerHeight;
+          if (inset < 1 && sideways && (skapaTg.isFullscreen || skapaTg.platform === "ios")) inset = 46;
+          var box = canvas.getBoundingClientRect();
+          if (box.height > 0) share = Math.max(0, inset - box.top) / box.height;
+        }
+        window.skapaSafeShare = share;
+        if (window.skapaUnity) {
+          if (!skapaCardsSent) { skapaCardsSent = true; window.skapaUnity.SendMessage("SkapaSafeArea", "SetCardGap", skapaCardGap); window.skapaUnity.SendMessage("SkapaSafeArea", "SetCardFloor", skapaCardFloor); }
+          window.skapaUnity.SendMessage("SkapaSafeArea", "SetTop", share); skapaSafeSent = share;
+        }
+      }
+      setInterval(function () { skapaSafeTop(); }, 1000);
+      // Full screen is asked for when the page opens. If Telegram did not grant it then (the chat shows at the edges),
+      // ask again when the phone is turned sideways and on the first touches. A few tries only.
+      function skapaWantFullscreen() {
+        try {
+          if (skapaTg && skapaTg.isVersionAtLeast("8.0") && !skapaTg.isFullscreen && skapaFsTries < 4) { skapaFsTries++; skapaTg.requestFullscreen(); }
+        } catch (e) { console.log("[SKAPA] full screen: " + e); }
+      }
+      window.addEventListener("pointerup", skapaWantFullscreen, true);
+      if (/tgWebApp/.test(location.hash) || window.TelegramWebviewProxy) {
+        var tgScript = document.createElement("script");
+        tgScript.src = "https://telegram.org/js/telegram-web-app.js";
+        tgScript.onload = function () {
+          try {
+            var tg = window.Telegram.WebApp; skapaTg = tg;
+            skapaTellTelegram();
+            tg.ready(); tg.expand();
+            if (tg.setHeaderColor) tg.setHeaderColor("#000000");
+            if (tg.setBackgroundColor) tg.setBackgroundColor("#000000");
+            if (tg.isVersionAtLeast("7.7")) tg.disableVerticalSwipes();
+            if (tg.isVersionAtLeast("8.0")) tg.requestFullscreen();
+            tg.onEvent("viewportChanged", function () { fit(); });
+            tg.onEvent("fullscreenChanged", function () { fit(); });
+            ["safeAreaChanged", "contentSafeAreaChanged", "fullscreenChanged", "viewportChanged"].forEach(function (ev) { tg.onEvent(ev, skapaSafeTop); });
+            [0, 500, 1500, 4000].forEach(function (ms) { setTimeout(skapaSafeTop, ms); });
+          } catch (e) { console.log("[SKAPA] telegram setup: " + e); }
+        };
+        document.head.appendChild(tgScript);
+      }
+      // ---- intro video: plays once while the game loads. The game shows when it is loaded AND the video is over.
+      // A tap, click or key skips the video once the game is ready.
+      var intro = document.querySelector("#intro"), iv = document.querySelector("#iv"), loadingBox = document.querySelector("#loading");
+      var gameReady = false, videoOver = false;
+      function showGame() {
+        if (!gameReady || !videoOver) return;
+        // Dec 29 2026: one line for the sound check (two songs at the menu's opening): what the logo video was doing when it left
+        console.log("[SKAPA] page: logo video gone (" + (iv.ended ? "played to the end" : "stopped at " + (iv.currentTime || 0).toFixed(1) + " s") + ", it was " + (iv.muted ? "silent" : "playing with sound") + "). Now the game is told Go and its menu music may start.");
+        intro.classList.add("done"); iv.pause(); loadingBox.style.display = "none"; canvas.focus();
+        // tell the game the menu is on screen (the START button glitch waits for this); said a few times in case the game is still waking up
+        [0, 600, 1800, 4000].forEach(function (ms) { setTimeout(function () { if (window.skapaUnity) window.skapaUnity.SendMessage("SkapaStartGlitch", "Go"); }, ms); });
+      }
+      function endVideo() { videoOver = true; showGame(); }
+      iv.src = window.innerWidth <= 900 ? "intro-720.mp4" : "intro-1080.mp4";
+      iv.addEventListener("ended", endVideo); iv.addEventListener("error", endVideo);
+      // The intro has sound. Browsers only allow sound after a tap, so: try with sound first; if the browser says no,
+      // play it silent and show TAP FOR SOUND. The first tap then turns the sound on; a tap after that skips (once the game is ready).
+      var hint = document.querySelector("#soundhint");
+      function playSilent() { iv.muted = true; hint.style.display = "block"; var p = iv.play(); if (p && p.catch) p.catch(endVideo); }
+      iv.muted = false; var started = iv.play(); if (started && started.catch) started.catch(playSilent);
+      function tap() {
+        if (iv.muted && !videoOver) { iv.muted = false; hint.style.display = "none"; return; }
+        if (gameReady) endVideo();
+      }
+      intro.addEventListener("pointerdown", tap); window.addEventListener("keydown", function () { if (!intro.classList.contains("done")) tap(); });
+      // ---- keyboard: the game only hears keys while its canvas has focus, so keep giving it focus
+      canvas.addEventListener("pointerdown", function () { canvas.focus(); });
+      canvas.addEventListener("blur", function () { setTimeout(function () { if (intro.classList.contains("done")) canvas.focus(); }, 0); });
+      window.addEventListener("keydown", function () { if (intro.classList.contains("done") && document.activeElement !== canvas) canvas.focus(); });
+      function fit() {
+        var w = window.innerWidth, h = window.innerHeight, a = w / h;
+        var widest = 24 / 9, squarest = 16 / 9;
+        if (a > widest) w = Math.round(h * widest);          // wider than 24:9 (no phone is): bars left and right
+        else if (a < squarest) h = Math.round(w / squarest); // tall window: bars top and bottom. In between: edge to edge.
+        // (the size itself is set in the style block at the top)
+        var upright = window.innerHeight > window.innerWidth, phone = (navigator.maxTouchPoints || 0) > 0;
+        document.querySelector("#turn").style.display = (upright && phone) ? "block" : "none";
+        try { if (skapaTg && skapaTg.isVersionAtLeast("8.0") && !upright) skapaTg.lockOrientation(); } catch (e) {}
+      }
+      window.addEventListener("resize", fit); fit();
+      window.addEventListener("resize", function () { skapaSafeTop(); });
+      window.addEventListener("orientationchange", function () { [0, 300, 800].forEach(function (ms) { setTimeout(function () { fit(); skapaSafeTop(); if (window.innerWidth > window.innerHeight) skapaWantFullscreen(); }, ms); }); });
+      if (window.visualViewport) window.visualViewport.addEventListener("resize", fit);
+      // ---- phone speed: a phone screen has 3 device pixels per point, which is 9x the drawing work.
+      // Cap it (1.5 on touch devices, 2 on computers). Try other values with ?dpr=1 or ?dpr=2 in the address.
+      var touch = (navigator.maxTouchPoints || 0) > 0 && /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent + " " + (navigator.platform || ""));
+      var asked = parseFloat((location.search.match(/[?&]dpr=([0-9.]+)/) || [])[1]);
+      var skapaDpr = asked > 0 ? asked : Math.min(window.devicePixelRatio || 1, touch ? 1.5 : 2);
+      // ---- ?fps=1 in the address shows frames per second in the corner (for testing)
+      if (/[?&]fps=1/.test(location.search)) {
+        var fpsBox = document.createElement("div");
+        fpsBox.style.cssText = "position:fixed;left:6px;top:6px;z-index:99;font:12px monospace;color:#39ff14;background:rgba(0,0,0,.6);padding:2px 6px;pointer-events:none";
+        document.body.appendChild(fpsBox);
+        var frames = 0, last = performance.now();
+        (function tick(now) { frames++; if (now - last >= 1000) { fpsBox.textContent = frames + " fps  dpr " + skapaDpr + "  " + canvas.width + "x" + canvas.height; frames = 0; last = now; } requestAnimationFrame(tick); })(last);
+      }
+      createUnityInstance(canvas, {
+        devicePixelRatio: skapaDpr,
+        arguments: [],
+        dataUrl: "Build/game-build-mvp.data.unityweb?v=20261229-132933",
+        frameworkUrl: "Build/game-build-mvp.framework.js.unityweb?v=20261229-132933",
+        codeUrl: "Build/game-build-mvp.wasm.unityweb?v=20261229-132933",
+        streamingAssetsUrl: "StreamingAssets",
+        companyName: "Paul Fet",
+        productName: "SkapaGame",
+        productVersion: "1.0",
+      }, function (progress) {
+        document.querySelector("#fill").style.width = Math.round(progress * 100) + "%";
+      }).then(function (unity) {
+        window.skapaUnity = unity;
+        [0, 600, 1800, 4000].forEach(function (ms) { setTimeout(skapaTellTelegram, ms); });
+        [0, 600, 1800, 4000, 8000].forEach(function (ms) { setTimeout(skapaSafeTop, ms); });
+        console.log("[SKAPA] page: game loaded; logo video " + (videoOver ? "already over" : "still up, " + (iv.paused ? "paused" : iv.muted ? "playing silent" : "playing with sound") + ", at " + (iv.currentTime || 0).toFixed(1) + " s"));
+        gameReady = true; loadingBox.firstChild.nodeValue = videoOver ? "" : "TAP TO SKIP"; document.querySelector("#bar").style.display = "none"; showGame();
+      }).catch(function (message) { alert(message); });
+    </script>
+  </body>
+</html>
