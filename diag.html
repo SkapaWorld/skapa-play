@@ -40,7 +40,7 @@
       #turn { position: fixed; z-index: 4; left: 0; right: 0; bottom: 9vh; text-align: center; display: none; pointer-events: none;
               font: 700 12px/1.8 "Courier New", monospace; letter-spacing: 3px; color: #19c33a; }
     </style>
-    <script>
+<script>
 // SKAPA phone test page (Dec 30 2026, Claude Chat). Only on diag.html; the game's own page is untouched.
 // It watches for frozen frames and notes what was going on around each one. Nothing is sent anywhere:
 // the DIAG button shows the notes on screen and COPY puts them on the clipboard.
@@ -199,6 +199,7 @@
   if (document.body) ui(); else document.addEventListener("DOMContentLoaded", ui);
 })();
     </script>
+
   </head>
   <body>
     <div id="wrap"><canvas id="unity-canvas" tabindex="-1"></canvas></div>
@@ -229,7 +230,7 @@
         } catch (e) {}
       })();
     </script>
-    <script src="Build/game-build-mvp.loader.js?v=20261230-183628"></script>
+    <script src="Build/game-build-mvp.loader.js?v=20261230-194055"></script>
     <script>
       var canvas = document.querySelector("#unity-canvas");
       // ---- Telegram: when this page is opened inside a Telegram bot, use the whole screen and switch off
@@ -374,9 +375,9 @@
       createUnityInstance(canvas, {
         devicePixelRatio: skapaDpr,
         arguments: [],
-        dataUrl: "Build/game-build-mvp.data.unityweb?v=20261230-183628",
-        frameworkUrl: "Build/game-build-mvp.framework.js.unityweb?v=20261230-183628",
-        codeUrl: "Build/game-build-mvp.wasm.unityweb?v=20261230-183628",
+        dataUrl: "Build/game-build-mvp.data.unityweb?v=20261230-194055",
+        frameworkUrl: "Build/game-build-mvp.framework.js.unityweb?v=20261230-194055",
+        codeUrl: "Build/game-build-mvp.wasm.unityweb?v=20261230-194055",
         streamingAssetsUrl: "StreamingAssets",
         companyName: "Paul Fet",
         productName: "SkapaGame",
